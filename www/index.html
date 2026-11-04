@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b6e5f">
 <title>ABD Life</title>
 <style>
-/* ABD Life v1.0 – Adithya's daily plan on Android. Same rules and data as the ABCD Planner and the Telegram bot. */
+/* ABD Life v1.1 – Adithya's daily plan on Android. Same rules and data as the ABCD Planner and the Telegram bot. */
 :root{
   --bg:#f2f5f3; --surface:#fff; --sunk:#e6ece8; --ink:#13201b; --muted:#5b6b64; --line:#d3ddd7;
   --accent:#0b6e5f; --accent-ink:#fff; --today:#e39b2d; --good:#1f8a4c; --bad:#c2410c;
@@ -26,8 +26,8 @@ header{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1
 header h1{margin:0;font-size:20px;font-weight:800;letter-spacing:-.01em}
 header .sub{color:var(--muted);font-size:13px}
 main{padding:14px 14px calc(90px + env(safe-area-inset-bottom));display:grid;gap:14px;max-width:720px;margin:0 auto}
-nav.bottom{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom)}
-nav.bottom button{border:0;background:none;padding:9px 0 8px;font:600 12px var(--f);color:var(--muted);display:grid;justify-items:center;gap:2px}
+nav.bottom{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,1fr);padding-bottom:env(safe-area-inset-bottom)}
+nav.bottom button{border:0;background:none;padding:9px 0 8px;font:600 11px var(--f);color:var(--muted);display:grid;justify-items:center;gap:2px}
 nav.bottom button b{font-size:20px;line-height:1}
 nav.bottom button[aria-current="page"]{color:var(--accent)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:10px;min-width:0}
@@ -76,6 +76,13 @@ textarea{min-height:70px;resize:vertical}
 .big{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
 .empty{color:var(--muted);background:var(--sunk);border-radius:10px;padding:12px;font-size:14px}
 .code{font:700 30px var(--mono);letter-spacing:.3em;text-align:center}
+.doc{display:grid;gap:6px;padding:12px 0;border-top:1px dashed var(--line);min-width:0}
+.doc:first-of-type{border-top:0}
+.doc b{overflow-wrap:anywhere}
+.doc .acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.doc select{width:auto;padding:6px 8px;font-size:13px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:14px;text-align:center;color:var(--muted)}
+.spin{opacity:.6;pointer-events:none}
 </style>
 </head>
 <body>
@@ -86,7 +93,8 @@ textarea{min-height:70px;resize:vertical}
   <button data-tab="week"><b>🗓</b>Week</button>
   <button data-tab="tasks"><b>✅</b>Tasks</button>
   <button data-tab="add"><b>➕</b>Add</button>
-  <button data-tab="vault"><b>📚</b>Vault</button>
+  <button data-tab="vault"><b>🔖</b>Vault</button>
+  <button data-tab="library"><b>📂</b>Library</button>
 </nav>
 <div class="toast" id="toast" hidden role="status"></div>
 <script>
@@ -96,6 +104,9 @@ const SHEET='https://docs.google.com/spreadsheets/d/1yBRT2fieFZd7zGkXC4fg7Jgpcda
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch{return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{}}};
+function openUrl(url){const B=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Browser;
+  if(B)return B.open({url}).catch(()=>{location.href=url;});const w=window.open(url,'_blank','noopener');if(!w)location.href=url;}
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="http"]');if(a){e.preventDefault();openUrl(a.href);}},true);
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2400);}
 
 // ---------- same routine rules as the planner and the bot ----------
@@ -136,7 +147,7 @@ const chip=a=>`<span class="chip" style="--pf:${AREAS[a]?.[1]||'var(--muted)'}">
 const pchip=p=>`<span class="chip">${esc(p)}</span>`;
 
 // ---------- data ----------
-const S={tab:store.get('tab','today'),token:store.get('token',null),d:store.get('cache',null),busy:false,tips:[],addKind:'task',weekOpen:null};
+const S={lib:store.get('lib',[]),libCat:'All',libQ:'',libBusy:false,tab:store.get('tab','today'),token:store.get('token',null),d:store.get('cache',null),busy:false,tips:[],addKind:'task',weekOpen:null};
 async function api(op,body){
   const r=await fetch(API+op,{method:'POST',headers:{'content-type':'application/json','x-device-token':S.token||''},body:JSON.stringify(body||{})});
   let j={};try{j=await r.json();}catch{}
@@ -147,9 +158,11 @@ async function api(op,body){
 async function load(quiet){
   if(!S.token)return;
   try{S.d=await api('load');store.set('cache',S.d);S.err=null;render();if(store.get('alarms',false))scheduleAlarms();
+    if(S.tab==='library')loadLib();
     api('tips').then(j=>{S.tips=j.tips||[];if(S.tab==='today')render();}).catch(()=>{});}
   catch(e){S.err=e.message;if(!quiet)toast(e.message.includes('fetch')?'No internet. Showing the last saved copy.':e.message);render();}
 }
+async function loadLib(){try{const j=await api('lib_list');S.lib=j.items||[];store.set('lib',S.lib);if(S.tab==='library')render();}catch(e){if(S.tab==='library')toast(e.message);}}
 const deepMerge=(a,b)=>{if(!a||typeof a!=='object'||Array.isArray(a)||!b||typeof b!=='object'||Array.isArray(b))return b;const o=Object.assign({},a);for(const k of Object.keys(b))o[k]=deepMerge(a[k],b[k]);return o;};
 async function patchDay(d,p,msg){S.d.days[d]=deepMerge(S.d.days[d]||{},Object.assign({date:d},p));render();
   try{await api('patch',{path:'days/'+d,patch:Object.assign({date:d},p)});store.set('cache',S.d);if(msg)toast(msg);if(store.get('alarms',false))scheduleAlarms();}catch(e){toast(e.message);load(true);}}
@@ -256,23 +269,42 @@ function viewVault(){
     <button class="btn${store.get('alarms',false)?' primary':''}" id="alarms">${store.get('alarms',false)?'Phone alarms: on':'Phone alarms: off'}</button>
     <button class="btn small" id="unpair">Disconnect this phone</button></div>`;
 }
+const LCATS=['Instructions','Guides','References','Office','Personal'],LICON={Instructions:'🧾',Guides:'📘',References:'📚',Office:'🏛',Personal:'🏠'};
+const fsize=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+function viewLibrary(){
+  const q=S.libQ.toLowerCase(),list=S.lib.filter(x=>(S.libCat==='All'||x.category===S.libCat)&&(!q||[x.title,x.file_name,x.tags].join(' ').toLowerCase().includes(q)));
+  return `<div class="card${S.libBusy?' spin':''}"><div class="lbl">Add a guide or document</div>
+    <label class="drop" for="l-file">📎 Tap to choose a PDF, Word, Excel, PowerPoint or image (up to 10 MB)</label>
+    <input type="file" id="l-file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,image/*" hidden>
+    <div class="muted" id="l-picked"></div>
+    <input id="l-title" placeholder="Title (optional), e.g. WordPress backup steps">
+    <select id="l-cat">${LCATS.map(c=>`<option${c==='Guides'?' selected':''}>${c}</option>`).join('')}</select>
+    <button class="btn primary" id="l-up">${S.libBusy?'Uploading…':'Upload'}</button>
+    <p class="muted">Bigger files (up to 20 MB): send them to @abdplanner_bot in Telegram with a caption like #guide title. Keep voter data and confidential office records out.</p></div>
+  <div class="card"><input id="l-q" placeholder="Search guides and documents" value="${esc(S.libQ)}">
+    <div class="seg">${['All',...LCATS].map(c=>`<button data-lcat="${c}" aria-pressed="${S.libCat===c}">${c==='All'?'All':LICON[c]+' '+c}</button>`).join('')}</div>
+    ${list.map(x=>`<div class="doc"><b>${LICON[x.category]||'📄'} ${esc(x.title)}</b><span class="muted">${esc(x.file_name)} · ${fsize(x.size||0)} · ${esc(nice(String(x.created_at).slice(0,10)))}</span>
+      <div class="acts"><button class="pill" data-lopen="${x.id}">Open</button><button class="pill" data-lsend="${x.id}">Send to Telegram</button>
+        <select data-lmove="${x.id}" aria-label="Folder">${LCATS.map(c=>`<option${c===x.category?' selected':''}>${c}</option>`).join('')}</select>
+        <button class="pill" data-ldel="${x.id}">Remove</button></div></div>`).join('')||'<div class="empty">No documents here yet.</div>'}</div>`;
+}
 function render(){
   header();
   if(!S.token){$('#nav').hidden=true;$('#h-title').textContent='ABD Life';$('#view').innerHTML=viewPair();return;}
   $('#nav').hidden=false;
   if(!S.d){$('#view').innerHTML='<div class="empty">Loading your day…</div>';return;}
-  const titles={today:'Today',week:'This week',tasks:'Tasks',add:'Add',vault:'Vault'};
+  const titles={today:'Today',week:'This week',tasks:'Tasks',add:'Add',vault:'Vault',library:'Library'};
   $('#h-title').textContent=titles[S.tab]||'ABD Life';
   document.querySelectorAll('nav.bottom button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===S.tab?'page':'false'));
   const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#view')&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&S.lastTab===S.tab)return;
   S.lastTab=S.tab;
-  $('#view').innerHTML=({today:viewToday,week:viewWeek,tasks:viewTasks,add:viewAdd,vault:viewVault}[S.tab]||viewToday)();
+  $('#view').innerHTML=({today:viewToday,week:viewWeek,tasks:viewTasks,add:viewAdd,vault:viewVault,library:viewLibrary}[S.tab]||viewToday)();
 }
 
 // ---------- events ----------
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button');if(!t)return;
-  if(t.dataset.tab){S.tab=t.dataset.tab;store.set('tab',S.tab);S.lastTab=null;render();scrollTo(0,0);return;}
+  if(t.dataset.tab){S.tab=t.dataset.tab;store.set('tab',S.tab);S.lastTab=null;render();scrollTo(0,0);if(S.tab==='library')loadLib();return;}
   if(t.id==='pair-go'){const code=$('#pair-code').value.trim(),name=$('#pair-name').value.trim()||'Android phone';store.set('devname',name);
     try{const r=await api('pair',{code,device:name});S.token=r.token;store.set('token',r.token);toast('Connected');await load();}catch(err){toast(err.message);}return;}
   if(t.dataset.mode){const d=t.dataset.day,D=S.d.days[d]||{};await patchDay(d,{office:{mode:t.dataset.mode,end:D.office?.end||'20:00'}},t.textContent+' plan');return;}
@@ -286,10 +318,26 @@ document.addEventListener('click',async e=>{
   if(t.id==='v-save'){const v=$('#v-text').value.trim();if(!v)return;t.disabled=true;const r=await act('capture',{text:v});t.disabled=false;
     if(r){const s=(r.saved||[])[0]||{};toast(s.dup?'Already in the Vault':s.kind==='idea'?'Idea saved':'Saved: '+(s.title||'link'));$('#v-text').value='';}return;}
   if(t.id==='a-save'){await saveAdd();return;}
+  if(t.dataset.lcat){S.libCat=t.dataset.lcat;S.lastTab=null;render();return;}
+  if(t.dataset.lopen){t.textContent='Opening…';try{const j=await api('lib_url',{id:+t.dataset.lopen});openUrl(j.url);}catch(err){toast(err.message);}t.textContent='Open';return;}
+  if(t.dataset.lsend){try{await api('lib_send',{id:+t.dataset.lsend});toast('Sent to your Telegram');}catch(err){toast(err.message);}return;}
+  if(t.dataset.ldel){if(t.dataset.sure){try{await api('lib_del',{id:+t.dataset.ldel});S.lib=S.lib.filter(x=>x.id!==+t.dataset.ldel);toast('Removed');S.lastTab=null;render();}catch(err){toast(err.message);}}else{t.dataset.sure='1';t.textContent='Tap again to remove';}return;}
+  if(t.id==='l-up'){await uploadFile();return;}
   if(t.id==='alarms'){const on=!store.get('alarms',false);store.set('alarms',on);if(on){if(!LN()){toast('Phone alarms work only in the installed app.');store.set('alarms',false);}else{await scheduleAlarms();toast('Phone alarms on for today and tomorrow');}}
     else{const ln=LN();if(ln){const p=await ln.getPending();if(p.notifications.length)await ln.cancel({notifications:p.notifications.map(n=>({id:n.id}))});}toast('Phone alarms off');}render();return;}
   if(t.id==='unpair'){if(t.dataset.sure){S.token=null;store.set('token',null);store.set('cache',null);S.d=null;render();toast('Disconnected. Send /unpair in Telegram to cancel the key too.');}else{t.dataset.sure='1';t.textContent='Tap again to disconnect';}return;}
 });
+async function uploadFile(){
+  const f=($('#l-file').files||[])[0]||S.pendFile;if(!f)return toast('Choose a file first');
+  if(f.size>10*1048576)return toast('Over 10 MB. Send it to the Telegram bot instead (up to 20 MB).');
+  S.libBusy=true;S.lastTab=null;render();
+  try{const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=()=>rej(new Error('Could not read the file'));r.readAsDataURL(f);});
+    const keepTitle=S.pendTitle||'',keepCat=S.pendCat||'Guides';
+    const j=await api('lib_upload',{name:f.name,mime:f.type||'application/octet-stream',b64,title:keepTitle,category:keepCat});
+    S.lib=[j.item,...S.lib];store.set('lib',S.lib);S.pendTitle='';S.pendFile=null;toast('Saved to '+j.item.category);}
+  catch(e){toast(e.message);}
+  S.libBusy=false;S.lastTab=null;render();
+}
 async function saveAdd(){
   const v=id=>($('#'+id)?.value||'').trim(),k=S.addKind,d=S.d.today;
   if(k==='task'){if(!v('a-text'))return;if(await act('task_add',{text:v('a-text'),due:v('a-due')||null},'Task added'))render();}
@@ -306,7 +354,13 @@ async function saveAdd(){
 function guessCat(type,t){const M={expense:[[/grocer|household|veg|milk|kirana|rice/i,'Household & groceries'],[/school|fee|kid|child|educat|book|tuition/i,'Children & education'],[/medic|health|doctor|hospital|pharma|tablet/i,'Health & medicine'],[/fuel|petrol|diesel|bus|auto|travel|train|cab/i,'Transport & fuel'],[/bill|recharge|electric|current|wifi|internet|mobile|gas|dth|water/i,'Bills & recharge'],[/gift|family|function|wedding/i,'Family & gifts'],[/emi|loan/i,'Loan EMI'],[/credit|card/i,'Credit card bill']],
   save:[[/sip|mutual|mf/i,'SIP / mutual fund'],[/insur|lic/i,'Insurance'],[/gold/i,'Gold'],[/ppf|nps/i,'PPF / NPS']],income:[[/salary|pay/i,'Salary'],[/business|aih|ags|adyzio|affiliate|adsense/i,'Business income']]};
   for(const [re,c] of M[type]||[])if(re.test(t))return c;return type==='expense'?'Other':type==='save'?'Savings':'Other income';}
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.id==='l-q'){S.libQ=t.value;clearTimeout(S.qT);S.qT=setTimeout(()=>{const pos=t.selectionStart;S.lastTab=null;const ae=document.activeElement;document.activeElement.blur();render();const n=$('#l-q');if(n){n.focus();n.setSelectionRange(pos,pos);}},250);}
+  if(t.id==='l-title')S.pendTitle=t.value;});
 document.addEventListener('change',async e=>{const t=e.target;
+  if(t.id==='l-file'){const f=t.files[0];if(f){$('#l-picked').textContent=`${f.name} · ${fsize(f.size)}`;S.pendFile=f;}return;}
+  if(t.id==='l-cat'){S.pendCat=t.value;return;}
+  if(t.dataset.lmove){try{await api('lib_update',{id:+t.dataset.lmove,category:t.value});const x=S.lib.find(x=>x.id===+t.dataset.lmove);if(x)x.category=t.value;toast('Moved to '+t.value);}catch(err){toast(err.message);}return;}
   if(t.dataset.blk){await patchDay(t.dataset.day,{blocks:{[t.dataset.blk]:t.checked}});return;}
   if(t.dataset.lateend){await patchDay(t.dataset.lateend,{office:{mode:'late',end:t.value||'20:00'}},'Evening moved');return;}
   if(t.dataset.tdone){t.closest('.task').style.opacity=.4;await act('task_done',{id:+t.dataset.tdone},'Done ✅');return;}
