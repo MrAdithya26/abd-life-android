@@ -1,0 +1,16 @@
+{
+  "appId": "com.abdinnovations.life",
+  "appName": "ABD Life",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#0b6e5f"
+    }
+  }
+}

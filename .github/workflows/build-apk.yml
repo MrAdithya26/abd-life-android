@@ -1,0 +1,40 @@
+name: Build ABD Life APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+      - name: Copy the app into the Android project
+        run: npx cap sync android
+      - name: Use the same signing key every build (updates install over the old app)
+        run: mkdir -p ~/.android && cp keys/debug.keystore ~/.android/debug.keystore
+      - name: Build APK
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Name the file
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "ABD-Life-1.0.${{ github.run_number }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ABD-Life-1.0.${{ github.run_number }}
+          path: ABD-Life-*.apk
+      - name: Publish as a release (download from your phone)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: ABD Life 1.0.${{ github.run_number }}
+          body: "Install: download the APK on your phone and open it. Updates install over the previous version."
+          files: ABD-Life-*.apk
