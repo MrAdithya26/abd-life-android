@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b6e5f">
 <title>ABD Life</title>
 <style>
-/* ABD Life v1.1 – Adithya's daily plan on Android. Same rules and data as the ABCD Planner and the Telegram bot. */
+/* ABD Life v1.2 – Adithya's daily plan on Android. Same rules and data as the ABCD Planner and the Telegram bot. */
 :root{
   --bg:#f2f5f3; --surface:#fff; --sunk:#e6ece8; --ink:#13201b; --muted:#5b6b64; --line:#d3ddd7;
   --accent:#0b6e5f; --accent-ink:#fff; --today:#e39b2d; --good:#1f8a4c; --bad:#c2410c;
@@ -83,6 +83,16 @@ textarea{min-height:70px;resize:vertical}
 .doc select{width:auto;padding:6px 8px;font-size:13px}
 .drop{border:2px dashed var(--line);border-radius:12px;padding:14px;text-align:center;color:var(--muted)}
 .spin{opacity:.6;pointer-events:none}
+.trow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 0;border-top:1px dashed var(--line);align-items:center}
+.trow:first-of-type{border-top:0}
+.trow>div{min-width:0;overflow-wrap:anywhere}
+.kp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kp .card{gap:2px}.kp .big{font-size:22px}
+.more{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.more button{display:grid;gap:4px;justify-items:start;text-align:left;padding:16px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font:700 15px var(--f)}
+.more small{font-weight:400;color:var(--muted)}
+.ck{display:flex;gap:10px;align-items:flex-start;padding:6px 0}.ck input{width:24px;height:24px;flex:0 0 auto;margin:0;accent-color:var(--accent)}
+ol.les{margin:0;padding-left:20px;display:grid;gap:6px;font-size:14px}
 </style>
 </head>
 <body>
@@ -90,11 +100,11 @@ textarea{min-height:70px;resize:vertical}
 <main id="view"><div class="empty">Loading…</div></main>
 <nav class="bottom" id="nav" hidden>
   <button data-tab="today" aria-current="page"><b>☀️</b>Today</button>
-  <button data-tab="week"><b>🗓</b>Week</button>
   <button data-tab="tasks"><b>✅</b>Tasks</button>
   <button data-tab="add"><b>➕</b>Add</button>
-  <button data-tab="vault"><b>🔖</b>Vault</button>
-  <button data-tab="library"><b>📂</b>Library</button>
+  <button data-tab="money"><b>💰</b>Money</button>
+  <button data-tab="learn"><b>📚</b>Learn</button>
+  <button data-tab="more"><b>☰</b>More</button>
 </nav>
 <div class="toast" id="toast" hidden role="status"></div>
 <script>
@@ -288,23 +298,75 @@ function viewLibrary(){
         <select data-lmove="${x.id}" aria-label="Folder">${LCATS.map(c=>`<option${c===x.category?' selected':''}>${c}</option>`).join('')}</select>
         <button class="pill" data-ldel="${x.id}">Remove</button></div></div>`).join('')||'<div class="empty">No documents here yet.</div>'}</div>`;
 }
+// ---------- Money, Learn and More (v1.2, 29 Dec 2026): same data and rules as the planner ----------
+const PLANNER='https://claude.ai/artifact/PBriDC2YdsGFXnHbDxXj4c';
+const rs=n=>{const v=Math.round(+n||0);return (v<0?'-₹':'₹')+Math.abs(v).toLocaleString('en-IN');};
+const ymL=s=>s?new Date(s+'-01T00:00:00Z').toLocaleDateString('en-IN',{timeZone:'UTC',month:'short',year:'numeric'}):'–';
+const ymAdd=(ym,n)=>{const t=new Date(ym+'-01T00:00:00Z');t.setUTCMonth(t.getUTCMonth()+n);return t.toISOString().slice(0,7);};
+S.extra=0;
+function simulate(loans,extra){
+  const L=loans.map(l=>({b:+l.principalLeft,e:+l.emi,r:(+l.ratePa||0)/1200})).filter(l=>l.b>0&&l.e>l.b*l.r);let m=0,int=0;
+  while(L.some(l=>l.b>.5)&&m<600){m++;let pool=+extra||0;
+    for(const l of L){if(l.b<=.5)continue;const i=l.b*l.r;int+=i;l.b+=i-Math.min(l.e,l.b+i);}
+    while(pool>.5){const o=L.filter(l=>l.b>.5).sort((a,b)=>b.r-a.r)[0];if(!o)break;const p=Math.min(pool,o.b);o.b-=p;pool-=p;}}
+  return {m,int};
+}
+function simOut(F){const ok=F.loans.filter(l=>l.status==='active'&&l.emi>0&&l.left>0&&l.ratePa!=null);if(!ok.length)return '';
+  const a=simulate(ok,0),b=simulate(ok,S.extra),n=S.d.today.slice(0,7);
+  return `Last loan ends <b>${esc(ymL(ymAdd(n,b.m)))}</b>${b.m<a.m?`, ${a.m-b.m} months sooner`:''}. Interest still to pay <b>${rs(b.int)}</b>${a.int-b.int>1?`, ${rs(a.int-b.int)} less`:''}.`;}
+function viewMoney(){
+  const F=S.d.finance;if(!F)return '<div class="empty">Money data did not load. Check the internet and open this tab again.</div>';
+  const t=F.totals||{},u=F.unpaid||{},st={paid:'✅ Paid',overdue:'❗ Overdue',due:'⏳ Due'};
+  return `<div class="kp"><div class="card"><div class="lbl">Still to pay</div><div class="big">${rs(u.amount)}</div><div class="muted">${esc(u.count)} of ${esc(u.of)} this month</div></div>
+    <div class="card"><div class="lbl">Total debt</div><div class="big">${rs(F.debt?.total)}</div><div class="muted">EMIs ${rs(F.burden?.emis)} a month</div></div></div>
+  <div class="card"><div class="lbl">EMIs and card bills · ${esc(ymL(F.month))}</div>${(F.checklist||[]).map(i=>`<div class="trow"><div><b>${esc(i.name)}</b> <span class="muted">${esc(i.id)}</span><div class="muted">${i.dueDate?'Due '+esc(nice(i.dueDate)):'Any day'} · ${rs(i.amount)}</div></div>${i.state==='paid'?`<span class="muted">${st.paid}</span>`:`<button class="btn small${S.arm==='pay'+i.id?' primary':''}" data-pay="${esc(i.id)}"${S.busy?' disabled':''}>${S.arm==='pay'+i.id?'Tap again: paid':i.state==='overdue'?'❗ Mark paid':'Mark paid'}</button>`}</div>`).join('')||'<div class="empty">Nothing due.</div>'}
+    <p class="muted">This only records a payment you already made. It does not move money.</p></div>
+  <div class="card"><div class="lbl">This month</div><div class="muted">In <b>${rs(t.moneyIn)}</b> · Out <b>${rs(t.moneyOut)}</b></div><button class="btn" data-goadd="spend">Add spend or income</button></div>
+  <div class="card"><div class="lbl">What if I pay extra each month?</div><input id="x-extra" type="number" inputmode="numeric" min="0" step="500" placeholder="Extra ₹ a month, on the costliest loan" value="${S.extra||''}"><div class="muted" id="x-out">${simOut(F)}</div><p class="muted">Estimate only. Correct your loan counts in the planner (Money › Loan check-up) first.</p></div>
+  <div class="card"><div class="lbl">Loans</div>${F.loans.filter(l=>l.status==='active').map(l=>`<div class="trow"><div><b>${esc(l.lender)}</b> <span class="muted">${esc(l.id)}${l.ratePa!=null?' · '+esc(l.ratePa)+'%':''}</span><div class="muted">${l.emi?'EMI '+rs(l.emi):'No EMI'}${l.left!=null?' · '+esc(l.left)+' left':''}${l.endMonth?' · ends '+esc(ymL(l.endMonth)):''}</div></div><b>${rs(l.principalLeft)}</b></div>`).join('')}</div>`;
+}
+const PATH=[['da1','1. Excel and Power Query',['Clean a messy table with Power Query','Pivot table report with slicers','XLOOKUP, SUMIFS and dynamic arrays']],['da2','2. SQL',['SELECT, WHERE, ORDER BY','JOIN and GROUP BY','Window functions']],['da3','3. Power BI',['Data model with relationships','10 basic DAX measures','A dashboard one person can read in a minute']],['da4','4. Python and pandas',['Python basics','Load, clean and group data in pandas','Charts with matplotlib']],['da5','5. Data analyst portfolio',['3 projects on GitHub with a short write-up','One-page data analyst resume','5 practice interviews']],['ds1','6. Statistics',['Averages, spread and distributions','Sampling and confidence intervals','Hypothesis tests and A/B tests']],['ds2','7. Machine learning',['Train and test split, overfitting','Regression, trees and random forest','Measure a model properly']],['ds3','8. AI and data scientist portfolio',['Use an LLM on your own documents','One end-to-end project, live online','Data scientist resume and practice interviews']]];
+async function patchLife(p,msg){S.d.life=deepMerge(S.d.life||{},p);S.lastTab=null;render();try{await api('patch',{path:'life/main',patch:p});store.set('cache',S.d);if(msg)toast(msg);}catch(e){toast(e.message);load(true);}}
+function viewLearn(){
+  const A=S.d.life?.aica||{},n=(+A.done||0)+1,l=(A.win||[]).find(x=>x[0]===n),ck=S.d.life?.path||{},d=S.d.today,mins=+(S.d.days[d]?.learn?.ai)||0;
+  const all=PATH.flatMap(p=>p[2].map((_,i)=>p[0]+'-'+i)),url=/^https:\/\//.test(l?.[4]||'')?l[4]:'';
+  const course=l?`<div class="card"><div class="lbl">AI course · lesson ${n} of ${esc(A.total||332)}</div><h2>${esc(l[1])}</h2><div class="muted">About ${esc(l[3])} minutes in all. Do 45 a day; it is fine to take a few days. Studied today: <b>${mins} min</b></div><ol class="les">${l[2].map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
+    <div class="row">${url?`<button class="btn" data-url="${esc(url)}">Open course</button>`:''}<button class="btn" data-aimin="45">Log 45 min</button><button class="btn primary" data-ainext="${n}">${S.arm==='ai'?'Tap again to confirm':'Lesson finished'}</button>${n>1?`<button class="btn small" data-aiback="${n}">Go back one</button>`:''}</div></div>`
+   :'<div class="card"><div class="lbl">AI course</div><div class="empty">Open the ABD Planner once (Learn tab) to load your next lessons on this phone.</div></div>';
+  return `${course}<div class="card"><div class="lbl">Learn with Claude</div><p class="muted">Lessons, quizzes and English practice are in the planner's Ask tab.</p><button class="btn primary" data-url="${PLANNER}#learn">Open in Claude</button></div>
+  <div class="card"><div class="lbl">Data analyst to data scientist · ${all.filter(k=>ck[k]).length} of ${all.length}</div><div class="bar"><i style="width:${Math.round(all.filter(k=>ck[k]).length/all.length*100)}%"></i></div>${PATH.map(([id,t,sk])=>`<div><b>${esc(t)}</b>${sk.map((x,i)=>`<label class="ck"><input type="checkbox" data-path="${id}-${i}"${ck[id+'-'+i]?' checked':''}><span>${esc(x)}</span></label>`).join('')}</div>`).join('')}</div>`;
+}
+function viewMore(){return `<div class="more"><button data-tab="week">🗓 Week<small>Plan and move days</small></button><button data-tab="vault">🔖 Vault<small>Saved links and ideas</small></button><button data-tab="library">📂 Library<small>Guides and PDFs</small></button><button data-url="${PLANNER}#ask">💬 Ask Claude<small>Opens your planner chat</small></button></div>
+  <div class="card"><div class="lbl">Full planner</div><p class="muted">ABD plan to 2030, goals, reviews, savings goals and backups.</p><button class="btn" data-url="${PLANNER}">Open ABD Planner</button></div><p class="muted">ABD Life 1.2</p>`;}
+function openOut(u){const w=window.open(u,'_blank');if(!w&&!window.Capacitor)location.href=u;} // Android hands claude.ai links to the Claude app when it is installed
+document.addEventListener('input',e=>{if(e.target.id==='x-extra'){S.extra=Math.max(0,Math.min(1e7,+e.target.value||0));$('#x-out').innerHTML=simOut(S.d.finance);}});
+document.addEventListener('change',e=>{const k=e.target.dataset.path;if(k)patchLife({path:{[k]:e.target.checked}},e.target.checked?'Skill ticked':'Unticked');});
+document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;const again=()=>{S.lastTab=null;render();};
+  if(t.dataset.url){openOut(t.dataset.url);return;}
+  if(t.dataset.goadd){S.addKind=t.dataset.goadd;S.tab='add';again();scrollTo(0,0);return;}
+  if(t.dataset.aimin){const m=+t.dataset.aimin,D=S.d.days[S.d.today]||{};await patchDay(S.d.today,{learn:{ai:(+D.learn?.ai||0)+m},habits:{learn:true}},m+' min of AI logged');return;}
+  if(t.dataset.ainext){if(S.arm!=='ai'){S.arm='ai';again();return;}S.arm=null;await patchLife({aica:{done:+t.dataset.ainext,at:S.d.today}},'Lesson finished. Next one is ready.');scrollTo(0,0);return;}
+  if(t.dataset.aiback){S.arm=null;await patchLife({aica:{done:Math.max(0,+t.dataset.aiback-2)}},'Moved back one lesson');return;}
+  if(t.dataset.pay){const id=t.dataset.pay,i=(S.d.finance.checklist||[]).find(x=>x.id===id);if(!i||S.busy)return;if(S.arm!=='pay'+id){S.arm='pay'+id;again();return;}S.arm=null;S.busy=true;again();
+    const amt=Math.max(i.amount-(i.paid||0),0)||i.amount;await act('fin_add',i.kind==='card'?{type:'card',card:id,amount:amt,cat:'Credit card bill',note:i.name}:{type:'emi',loan:id,amount:amt,cat:'Loan EMI',note:i.name},i.name+' '+rs(amt)+' recorded');S.busy=false;again();return;}
+});
 function render(){
   header();
   if(!S.token){$('#nav').hidden=true;$('#h-title').textContent='ABD Life';$('#view').innerHTML=viewPair();return;}
   $('#nav').hidden=false;
   if(!S.d){$('#view').innerHTML='<div class="empty">Loading your day…</div>';return;}
-  const titles={today:'Today',week:'This week',tasks:'Tasks',add:'Add',vault:'Vault',library:'Library'};
+  const titles={today:'Today',week:'This week',tasks:'Tasks',add:'Add',vault:'Vault',library:'Library',money:'Money',learn:'Learn',more:'More'};
   $('#h-title').textContent=titles[S.tab]||'ABD Life';
-  document.querySelectorAll('nav.bottom button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===S.tab?'page':'false'));
+  document.querySelectorAll('nav.bottom button').forEach(b=>b.setAttribute('aria-current',(b.dataset.tab===S.tab||(b.dataset.tab==='more'&&['week','vault','library'].includes(S.tab)))?'page':'false'));
   const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#view')&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&S.lastTab===S.tab)return;
   S.lastTab=S.tab;
-  $('#view').innerHTML=({today:viewToday,week:viewWeek,tasks:viewTasks,add:viewAdd,vault:viewVault,library:viewLibrary}[S.tab]||viewToday)();
+  $('#view').innerHTML=({today:viewToday,week:viewWeek,tasks:viewTasks,add:viewAdd,vault:viewVault,library:viewLibrary,money:viewMoney,learn:viewLearn,more:viewMore}[S.tab]||viewToday)();
 }
 
 // ---------- events ----------
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button');if(!t)return;
-  if(t.dataset.tab){S.tab=t.dataset.tab;store.set('tab',S.tab);S.lastTab=null;render();scrollTo(0,0);if(S.tab==='library')loadLib();return;}
+  if(t.dataset.tab){S.arm=null;S.tab=t.dataset.tab;store.set('tab',S.tab);S.lastTab=null;render();scrollTo(0,0);if(S.tab==='library')loadLib();return;}
   if(t.id==='pair-go'){const code=$('#pair-code').value.trim(),name=$('#pair-name').value.trim()||'Android phone';store.set('devname',name);
     try{const r=await api('pair',{code,device:name});S.token=r.token;store.set('token',r.token);toast('Connected');await load();}catch(err){toast(err.message);}return;}
   if(t.dataset.mode){const d=t.dataset.day,D=S.d.days[d]||{};await patchDay(d,{office:{mode:t.dataset.mode,end:D.office?.end||'20:00'}},t.textContent+' plan');return;}

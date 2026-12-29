@@ -1,7 +1,8 @@
 # ABD Life – Android app
 
 Adithya's daily plan on the phone: wake-to-sleep timeline, office-day changes (late, leave, holiday),
-habits, top 3, tasks with rescheduling, quick inputs (task, spend, study, office follow-up, dates, ideas)
+habits, top 3, tasks with rescheduling, quick inputs, Money (EMIs, loans, extra-payment calculator),
+Learn (AI course at your own pace, data analyst to data scientist path)
 and the Knowledge Vault. Same data as the ABCD Planner on claude.ai and @abdplanner_bot on Telegram.
 
 ## How it is built
