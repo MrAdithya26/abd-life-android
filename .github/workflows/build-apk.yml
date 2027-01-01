@@ -27,22 +27,22 @@ jobs:
       - name: Build APK
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - name: Name the file
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk "ABD-Life-1.4.${{ github.run_number }}.apk"
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "ABD-Life-1.5.${{ github.run_number }}.apk"
       - name: Send the APK to Telegram (@abdplanner_bot)
         run: |
           ID_TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=abd-bot" | jq -r .value)
           curl -sS --fail-with-body --max-time 120 -H "Authorization: Bearer $ID_TOKEN" \
-            -F "version=1.4.${{ github.run_number }}" \
-            -F "apk=@ABD-Life-1.4.${{ github.run_number }}.apk;type=application/vnd.android.package-archive" \
+            -F "version=1.5.${{ github.run_number }}" \
+            -F "apk=@ABD-Life-1.5.${{ github.run_number }}.apk;type=application/vnd.android.package-archive" \
             "https://hefnywbrdmcsducowmck.supabase.co/functions/v1/abd-bot?job=apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: ABD-Life-1.4.${{ github.run_number }}
+          name: ABD-Life-1.5.${{ github.run_number }}
           path: ABD-Life-*.apk
       - name: Publish as a release (download from your phone)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.${{ github.run_number }}
-          name: ABD Life 1.4.${{ github.run_number }}
+          tag_name: v1.5.${{ github.run_number }}
+          name: ABD Life 1.5.${{ github.run_number }}
           body: "Install: download the APK on your phone and open it. Updates install over the previous version."
           files: ABD-Life-*.apk
