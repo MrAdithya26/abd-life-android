@@ -522,9 +522,9 @@ async function handleUpdate(update: any) {
     } catch (e) { console.error("fin cmd", e); return send(chatId, "⚠️ Money command failed: " + esc(String((e as Error).message || e).slice(0, 200))); }
   }
   switch (cmd) {
-    case "start":
     case "balance": case "bal": return send(chatId, await Q.balanceText(db));
     case "week": case "month": return send(chatId, await Q.periodText(db, cmd as "week" | "month", today, /^(last|prev)/i.test(arg) ? -1 : 0));
+    case "start":
     case "help":
       return send(chatId, HELP);
 
