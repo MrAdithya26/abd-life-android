@@ -54,6 +54,6 @@ The owner says "start phase 2" or "start phase 3".
 | Date | Step | Status | Notes |
 |---|---|---|---|
 | 2027-01-01 | Read code, live bot, money data; saved this plan | Done | Work branch `money-tracker` (no build on this branch) |
-| | Phase 1 – Accounts and entries | Waiting for OK | |
+| 2027-01-01 | Phase 1 | Built, not yet live: backup life_store_bak_20270101; SQL abd_accounts (bot/sql/phase1_accounts.sql, maths test passed); 16 accounts and card-loan links created in the database; bot v2.4.0 code in bot/src (accounts in load/add/patch, entry checks); app 1.3 Money tab (accounts, expense/income/transfer, edit/delete). Next: deploy abd-bot, merge to main (builds APK) |
 | | Phase 2 – Dashboard | Not started | |
 | | Phase 3 – Telegram | Not started | |

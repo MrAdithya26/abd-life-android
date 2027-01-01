@@ -86,6 +86,8 @@ textarea{min-height:70px;resize:vertical}
 .trow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 0;border-top:1px dashed var(--line);align-items:center}
 .trow:first-of-type{border-top:0}
 .trow>div{min-width:0;overflow-wrap:anywhere}
+button.trow.acc{width:100%;background:none;border-left:0;border-right:0;border-bottom:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+button.trow.acc:first-of-type{border-top:1px dashed var(--line)}
 .kp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kp .card{gap:2px}.kp .big{font-size:22px}
 .more{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -314,14 +316,14 @@ function simulate(loans,extra){
 function simOut(F){const ok=F.loans.filter(l=>l.status==='active'&&l.emi>0&&l.left>0&&l.ratePa!=null);if(!ok.length)return '';
   const a=simulate(ok,0),b=simulate(ok,S.extra),n=S.d.today.slice(0,7);
   return `Last loan ends <b>${esc(ymL(ymAdd(n,b.m)))}</b>${b.m<a.m?`, ${a.m-b.m} months sooner`:''}. Interest still to pay <b>${rs(b.int)}</b>${a.int-b.int>1?`, ${rs(a.int-b.int)} less`:''}.`;}
-function viewMoney(){
+function viewMoneyOld(){
   const F=S.d.finance;if(!F)return '<div class="empty">Money data did not load. Check the internet and open this tab again.</div>';
   const t=F.totals||{},u=F.unpaid||{},st={paid:'✅ Paid',overdue:'❗ Overdue',due:'⏳ Due'};
   return `<div class="kp"><div class="card"><div class="lbl">Still to pay</div><div class="big">${rs(u.amount)}</div><div class="muted">${esc(u.count)} of ${esc(u.of)} this month</div></div>
-    <div class="card"><div class="lbl">Total debt</div><div class="big">${rs(F.debt?.total)}</div><div class="muted">EMIs ${rs(F.burden?.emis)} a month</div></div></div>
+    <div class="card"><div class="lbl">EMIs a month</div><div class="big">${rs(F.burden?.emis)}</div><div class="muted">Active loans</div></div></div>
   <div class="card"><div class="lbl">EMIs and card bills · ${esc(ymL(F.month))}</div>${(F.checklist||[]).map(i=>`<div class="trow"><div><b>${esc(i.name)}</b> <span class="muted">${esc(i.id)}</span><div class="muted">${i.dueDate?'Due '+esc(nice(i.dueDate)):'Any day'} · ${rs(i.amount)}</div></div>${i.state==='paid'?`<span class="muted">${st.paid}</span>`:`<button class="btn small${S.arm==='pay'+i.id?' primary':''}" data-pay="${esc(i.id)}"${S.busy?' disabled':''}>${S.arm==='pay'+i.id?'Tap again: paid':i.state==='overdue'?'❗ Mark paid':'Mark paid'}</button>`}</div>`).join('')||'<div class="empty">Nothing due.</div>'}
     <p class="muted">This only records a payment you already made. It does not move money.</p></div>
-  <div class="card"><div class="lbl">This month</div><div class="muted">In <b>${rs(t.moneyIn)}</b> · Out <b>${rs(t.moneyOut)}</b></div><button class="btn" data-goadd="spend">Add spend or income</button></div>
+  <div class="card"><div class="lbl">This month</div><div class="muted">In <b>${rs(t.moneyIn)}</b> · Out <b>${rs(t.moneyOut)}</b></div><button class="btn" data-mnew="expense">Add expense</button></div>
   <div class="card"><div class="lbl">What if I pay extra each month?</div><input id="x-extra" type="number" inputmode="numeric" min="0" step="500" placeholder="Extra ₹ a month, on the costliest loan" value="${S.extra||''}"><div class="muted" id="x-out">${simOut(F)}</div><p class="muted">Estimate only. Correct your loan counts in the planner (Money › Loan check-up) first.</p></div>
   <div class="card"><div class="lbl">Loans</div>${F.loans.filter(l=>l.status==='active').map(l=>`<div class="trow"><div><b>${esc(l.lender)}</b> <span class="muted">${esc(l.id)}${l.ratePa!=null?' · '+esc(l.ratePa)+'%':''}</span><div class="muted">${l.emi?'EMI '+rs(l.emi):'No EMI'}${l.left!=null?' · '+esc(l.left)+' left':''}${l.endMonth?' · ends '+esc(ymL(l.endMonth)):''}</div></div><b>${rs(l.principalLeft)}</b></div>`).join('')}</div>`;
 }
@@ -336,8 +338,109 @@ function viewLearn(){
   return `${course}<div class="card"><div class="lbl">Learn with Claude</div><p class="muted">Lessons, quizzes and English practice are in the planner's Ask tab.</p><button class="btn primary" data-url="${PLANNER}#learn">Open in Claude</button></div>
   <div class="card"><div class="lbl">Data analyst to data scientist · ${all.filter(k=>ck[k]).length} of ${all.length}</div><div class="bar"><i style="width:${Math.round(all.filter(k=>ck[k]).length/all.length*100)}%"></i></div>${PATH.map(([id,t,sk])=>`<div><b>${esc(t)}</b>${sk.map((x,i)=>`<label class="ck"><input type="checkbox" data-path="${id}-${i}"${ck[id+'-'+i]?' checked':''}><span>${esc(x)}</span></label>`).join('')}</div>`).join('')}</div>`;
 }
+// ---------- Money Phase 1 (v1.3, 1 Jan 2027): accounts, entries, transfers ----------
+const EXP_CATS=['Household & groceries','Children & education','Health & medicine','Transport & fuel','Bills & recharge','Family & gifts','Shopping','Food & eating out','Business costs','Personal','Other'];
+const STORES=['Local','Flipkart','Amazon','Other'],SOURCES=['Salary','Service','Shop','Other'];
+const KIND_L={bank:'Bank',card:'Card',cash:'Cash',loan:'Loan account'},GRP_L={personal:'Personal',business:'Business',family:'Family'};
+S.mf=null;S.af=null;S.marm=null;
+const accs=()=>(S.d.money&&S.d.money.accounts)||[];
+const accById=id=>accs().find(a=>a.id===id);
+const accName=id=>{const a=accById(id);return a?a.name+(a.last4?' ••'+a.last4:''):(id||'No account');};
+const usable=()=>accs().filter(a=>a.kind!=='loan'&&a.active!==false);
+const accOpts=(sel,filter)=>usable().filter(filter||(()=>true)).map(a=>`<option value="${esc(a.id)}"${a.id===sel?' selected':''}>${esc(a.name)}${a.last4?' ••'+esc(a.last4):''}</option>`).join('');
+const opts=(list,sel)=>list.map(x=>`<option${x===sel?' selected':''}>${esc(x)}</option>`).join('');
+const bal=a=>a.balance==null?'<span class="muted">Not set</span>':`<b>${rs(a.balance)}</b>`;
+function accRow(a){const g=a.kind==='card'?'<span class="muted">used</span> ':'';
+  return `<button class="trow acc" data-aedit="${esc(a.id)}"><div><b>${esc(a.name)}</b>${a.last4?` <span class="muted">••${esc(a.last4)}</span>`:''}${a.active===false?' <span class="chip">Closed</span>':''}
+    <div class="muted">${[a.kind==='card'&&a.available!=null?'Available '+rs(a.available):'',a.kind==='card'&&+a.loanPart?`loan part ${rs(a.loanPart)} · purchases ${rs(a.purchasesPart)}`:'',a.kind==='loan'?'Principal left':'',a.owner&&a.owner!=='Adithya'?esc(a.owner):''].filter(Boolean).join(' · ')}</div></div><span>${g}${bal(a)}</span></button>`;}
+function moneyAccounts(){
+  const M=S.d.money;if(!M)return '<div class="card"><div class="empty">Accounts did not load. Pull to refresh or reopen the tab.</div></div>';
+  const A=accs(),T=M.totals||{},D=M.debt||{};
+  const sec=(title,list)=>list.length?`<div class="lbl" style="margin-top:6px">${title}</div>${list.map(accRow).join('')}`:'';
+  const groups=(M.groups||[]).filter(g=>A.filter(a=>a.limitGroup===g.id).length>1).map(g=>`<div class="muted">Shared limit ${esc(g.id)}: used ${rs(g.used)} of ${rs(g.limit)} · available <b>${rs(g.available)}</b>${+g.loanPart?` · loan part ${rs(g.loanPart)} · purchases ${rs(g.purchasesPart)}`:''}</div>`).join('');
+  return `<div class="kp"><div class="card"><div class="lbl">Bank + cash</div><div class="big">${rs(T.bankCash)}</div><div class="muted">${+T.notSet?esc(T.notSet)+' not set yet':'All set'}${+T.family?` · family ${rs(T.family)}`:''}</div></div>
+    <div class="card"><div class="lbl">Debt (counted once)</div><div class="big">${rs(D.total)}</div><div class="muted">Loans ${rs(D.loans)} · card purchases ${rs(D.cardPurchases)}</div></div></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><div class="lbl">Add</div></div>
+    <div class="seg"><button data-mnew="expense">➖ Expense</button><button data-mnew="income">➕ Income</button><button data-mnew="transfer">🔁 Transfer / card bill</button></div></div>
+  ${S.mf?entryForm():''}
+  <div class="card"><div class="lbl">Accounts</div>
+    ${sec('Bank and cash',A.filter(a=>(a.kind==='bank'||a.kind==='cash')&&a.grp!=='family'))}
+    ${sec('Cards',A.filter(a=>a.kind==='card'))}${groups}
+    ${sec('Loan accounts',A.filter(a=>a.kind==='loan'))}
+    ${sec('Family',A.filter(a=>(a.kind==='bank'||a.kind==='cash')&&a.grp==='family'))}
+    <button class="btn small" data-anew="1">Add account</button></div>
+  ${S.af?accForm():''}
+  ${entryList()}`;
+}
+function entryForm(){const f=S.mf,t=f.type,x=f.d||{};
+  const head={expense:'Expense',income:'Income',transfer:'Transfer between my accounts'}[t];
+  return `<div class="card" id="mform"><div class="lbl">${f.id?'Edit ':''}${head}</div>
+    ${t==='transfer'?`<label class="muted">From</label><select id="m-acc">${accOpts(x.account)}</select><label class="muted">To</label><select id="m-to">${accOpts(x.toAccount)}</select><p class="muted">Paying a card bill? From = bank, To = the card. It is not counted as spending.</p>`
+      :`<label class="muted">${t==='expense'?'Paid from':'Received in'}</label><select id="m-acc">${accOpts(x.account)}</select>`}
+    <div class="two"><input id="m-amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Amount ₹" value="${x.amount??''}"><input id="m-date" type="date" value="${esc(x.date||S.d.today)}"></div>
+    ${t==='expense'?`<div class="two"><select id="m-store">${opts(STORES,x.store||'Local')}</select><select id="m-cat">${opts(EXP_CATS,x.cat||'Household & groceries')}</select></div>`:''}
+    ${t==='income'?`<select id="m-src">${opts(SOURCES,x.source||'Salary')}</select>`:''}
+    <input id="m-note" maxlength="120" placeholder="Note (optional)" value="${esc(x.note||'')}">
+    <div class="row"><button class="btn primary" data-msave="1"${S.busy?' disabled':''}>${S.busy?'Saving…':'Save'}</button><button class="btn" data-mcancel="1">Cancel</button></div></div>`;}
+function accForm(){const a=S.af.d||{};
+  return `<div class="card" id="aform"><div class="lbl">${S.af.id?'Edit account':'New account'}</div>
+    <input id="a-name" maxlength="60" placeholder="Name, e.g. SBI salary" value="${esc(a.name||'')}">
+    <div class="two"><select id="a-kind">${Object.entries(KIND_L).map(([k,n])=>`<option value="${k}"${(a.kind||'bank')===k?' selected':''}>${n}</option>`).join('')}</select>
+      <select id="a-grp">${Object.entries(GRP_L).map(([k,n])=>`<option value="${k}"${(a.grp||'personal')===k?' selected':''}>${n}</option>`).join('')}</select></div>
+    <div class="two"><input id="a-owner" maxlength="30" placeholder="Owner" value="${esc(a.owner||'Adithya')}"><input id="a-last4" inputmode="numeric" maxlength="4" placeholder="Last 4 digits" value="${esc(a.last4||'')}"></div>
+    <label class="muted">Opening balance (card: amount owed) and its date. Leave empty if not known yet.</label>
+    <div class="two"><input id="a-open" type="number" inputmode="decimal" step="0.01" placeholder="Opening ₹" value="${a.opening??''}"><input id="a-odate" type="date" value="${esc(a.openingDate||S.d.today)}"></div>
+    <div class="two"><input id="a-limit" type="number" inputmode="decimal" placeholder="Card limit ₹" value="${a.limit??''}"><input id="a-lgrp" maxlength="20" placeholder="Shared limit group" value="${esc(a.limitGroup||'')}"></div>
+    <label class="ck"><input type="checkbox" id="a-active"${a.active===false?'':' checked'}><span>Active</span></label>
+    <p class="muted">Only the last 4 digits. Never enter full account or card numbers.</p>
+    <div class="row"><button class="btn primary" data-asave="1"${S.busy?' disabled':''}>Save account</button><button class="btn" data-acancel="1">Cancel</button></div></div>`;}
+function entryList(){
+  const TL={expense:'Expense',income:'Income',transfer:'Transfer',emi:'EMI',card:'Card bill (old)',lend:'Lent',borrow:'Borrowed',repay:'Repaid',recv:'Got back',shop_sale:'Shop sale',shop_exp:'Shop cost',save:'Saved'};
+  const list=(S.d.fin||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.at||'').localeCompare(a.at||'')).slice(0,40);
+  return `<div class="card"><div class="lbl">Recent entries</div>${list.map(x=>{const sign=x.type==='income'||x.type==='recv'||x.type==='shop_sale'?'+':x.type==='transfer'?'':'−';
+    const where=x.type==='transfer'?`${esc(accName(x.account))} → ${esc(accName(x.toAccount))}`:x.account?esc(accName(x.account)):'<span class="muted">No account (old entry)</span>';
+    const k='d'+x.id,editable=['expense','income','transfer'].includes(x.type);
+    return `<div class="trow"><div><b>${esc(TL[x.type]||x.type)}</b> <span class="muted">${esc(nice(x.date))}</span><div class="muted">${where}${x.store?' · '+esc(x.store):''}${x.cat&&x.type==='expense'?' · '+esc(x.cat):''}${x.source?' · '+esc(x.source):''}${x.note?' · '+esc(x.note):''}</div>
+      <div class="row">${editable?`<button class="pill" data-medit="${esc(x.id)}">Edit</button>`:''}<button class="pill" data-mdel="${esc(x.id)}">${S.marm===k?'Tap again to delete':'Delete'}</button></div></div><b>${sign}${rs(x.amount)}</b></div>`;}).join('')||'<div class="empty">No entries yet.</div>'}
+    <p class="muted">Shows the last 2 months. Old entries without an account stay as they are and do not change account balances.</p></div>`;}
+document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;const again=()=>{S.lastTab=null;render();};
+  if(t.dataset.mnew){S.mf={type:t.dataset.mnew,d:{}};again();setTimeout(()=>$('#mform')?.scrollIntoView({block:'start'}),50);return;}
+  if(t.dataset.mcancel){S.mf=null;again();return;}
+  if(t.dataset.medit){const x=(S.d.fin||[]).find(y=>y.id===t.dataset.medit);if(!x)return;S.mf={type:x.type,id:x.id,d:x};again();setTimeout(()=>$('#mform')?.scrollIntoView({block:'start'}),50);return;}
+  if(t.dataset.mdel){const k='d'+t.dataset.mdel;if(S.marm!==k){S.marm=k;again();return;}S.marm=null;await act('del',{path:'fin/'+t.dataset.mdel},'Entry deleted');return;}
+  if(t.dataset.aedit){const a=accById(t.dataset.aedit);if(!a)return;const {balance,in:_i,out:_o,loanPart,purchasesPart,available,...d}=a;S.af={id:a.id,d};again();setTimeout(()=>$('#aform')?.scrollIntoView({block:'start'}),50);return;}
+  if(t.dataset.anew){S.af={d:{}};again();setTimeout(()=>$('#aform')?.scrollIntoView({block:'start'}),50);return;}
+  if(t.dataset.acancel){S.af=null;again();return;}
+  if(t.dataset.msave){await saveEntry();return;}
+  if(t.dataset.asave){await saveAccount();return;}
+});
+async function saveEntry(){
+  const v=id=>($('#'+id)?.value||'').trim(),f=S.mf,t=f.type,amt=Math.round(+v('m-amt')*100)/100;
+  if(!(amt>0))return toast('Enter the amount');
+  if(!v('m-acc'))return toast('Add an account first');
+  if(t==='transfer'&&v('m-acc')===v('m-to'))return toast('From and To must be different accounts');
+  const d={type:t,account:v('m-acc'),amount:amt,date:v('m-date')||S.d.today,note:v('m-note')};
+  if(t==='expense'){d.store=v('m-store');d.cat=v('m-cat');}
+  if(t==='income'){d.source=v('m-src');d.cat='Income';}
+  if(t==='transfer'){d.toAccount=v('m-to');d.cat=accById(d.toAccount)?.kind==='card'?'Card bill payment':'Transfer';}
+  S.busy=true;S.lastTab=null;render();
+  const r=f.id?await act('patch',{path:'fin/'+f.id,patch:d},'Entry updated'):await act('add',{coll:'fin',data:d},'Saved '+rs(amt));
+  S.busy=false;if(r)S.mf=null;S.lastTab=null;render();
+  if(r&&t==='expense'&&d.date===S.d.today&&!S.d.days[S.d.today]?.habits?.money)patchDay(S.d.today,{habits:{money:true}});
+}
+async function saveAccount(){
+  const v=id=>($('#'+id)?.value||'').trim(),num=s=>s===''?null:Math.round(+s*100)/100;
+  const d={name:v('a-name'),kind:v('a-kind'),grp:v('a-grp'),owner:v('a-owner')||'Adithya',last4:v('a-last4')||null,opening:num(v('a-open')),openingDate:v('a-odate')||S.d.today,
+    limit:num(v('a-limit')),limitGroup:v('a-lgrp')||null,active:$('#a-active').checked};
+  if(!d.name)return toast('Enter a name');
+  if(d.last4&&!/^\d{4}$/.test(d.last4))return toast('Only the last 4 digits');
+  S.busy=true;S.lastTab=null;render();
+  const r=S.af.id?await act('patch',{path:'accounts/'+S.af.id,patch:d},'Account saved'):await act('add',{coll:'accounts',data:d},'Account added');
+  S.busy=false;if(r)S.af=null;S.lastTab=null;render();
+}
+function viewMoney(){return moneyAccounts()+'<div class="lbl" style="margin:4px 2px">EMIs, card bills and loans</div>'+viewMoneyOld();}
 function viewMore(){return `<div class="more"><button data-tab="week">🗓 Week<small>Plan and move days</small></button><button data-tab="vault">🔖 Vault<small>Saved links and ideas</small></button><button data-tab="library">📂 Library<small>Guides and PDFs</small></button><button data-url="${PLANNER}#ask">💬 Ask Claude<small>Opens your planner chat</small></button></div>
-  <div class="card"><div class="lbl">Full planner</div><p class="muted">ABD plan to 2030, goals, reviews, savings goals and backups.</p><button class="btn" data-url="${PLANNER}">Open ABD Planner</button></div><p class="muted">ABD Life 1.2</p>`;}
+  <div class="card"><div class="lbl">Full planner</div><p class="muted">ABD plan to 2030, goals, reviews, savings goals and backups.</p><button class="btn" data-url="${PLANNER}">Open ABD Planner</button></div><p class="muted">ABD Life 1.3</p>`;}
 function openOut(u){const w=window.open(u,'_blank');if(!w&&!window.Capacitor)location.href=u;} // Android hands claude.ai links to the Claude app when it is installed
 document.addEventListener('input',e=>{if(e.target.id==='x-extra'){S.extra=Math.max(0,Math.min(1e7,+e.target.value||0));$('#x-out').innerHTML=simOut(S.d.finance);}});
 document.addEventListener('change',e=>{const k=e.target.dataset.path;if(k)patchLife({path:{[k]:e.target.checked}},e.target.checked?'Skill ticked':'Unticked');});
