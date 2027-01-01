@@ -1,4 +1,5 @@
-// ABD Control Center bot – v2.3.0 (1 Dec 2026) – Money: loans, cards, EMIs, people, shop (finance.ts)
+// ABD Control Center bot – v2.5.0 (1 Jan 2027) – Money Phase 3: quick entry, /balance /week /month, Sunday summary (quick.ts)
+// v2.3.0 (1 Dec 2026) – Money: loans, cards, EMIs, people, shop (finance.ts)
 // v2.2.0 (5 Nov 2026) – Library (PDF/Word guides) and APK delivery to Telegram
 // One Supabase Edge Function that does five jobs:
 //   1. Telegram webhook  – POST from Telegram (checked with the secret-token header)
@@ -14,8 +15,9 @@ import * as Vault from "./vault.ts";
 import * as App from "./app.ts";
 import * as Lib from "./lib.ts";
 import * as Fin from "./finance.ts";
+import * as Q from "./quick.ts";
 
-const VERSION = "2.3.0";
+const VERSION = "2.5.0";
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/1yBRT2fieFZd7zGkXC4fg7Jgpcda2tX_3MGcHi9NXzI8/edit";
 const APP_URL = "https://claude.ai/artifact/PBriDC2YdsGFXnHbDxXj4c";
 const db = createClient(
@@ -294,7 +296,10 @@ async function tick() {
       if (Object.keys(fin).length) sp.fin = fin;
     } catch (e) { console.error("fin alerts", e); }
   }
-  if (sp.brief || sp.review || sp.fin || Object.keys(sp.blocks).length) await Life.patch(db, `sent/${date}`, sp);
+  if (min >= 1230 && new Date(date + "T00:00:00Z").getUTCDay() === 0 && !(sent as any).wsum) { // Sunday 8:30 pm
+    try { await sendOwner(await Q.weeklySummary(db, date)); (sp as any).wsum = true; } catch (e) { console.error("week summary", e); }
+  }
+  if (sp.brief || sp.review || sp.fin || (sp as any).wsum || Object.keys(sp.blocks).length) await Life.patch(db, `sent/${date}`, sp);
   const vault = await Vault.flush(db);
   return { ok: true, date, min, sent: sp, vault };
 }
@@ -341,6 +346,8 @@ const HELP = `<b>ABD Control Center</b> v${VERSION}
 /tips – suggestions now · /review – evening review now · /app – open the planner
 /pair – connect the Android app · /unpair – disconnect all phones
 
+${Q.HELP}
+
 ${Fin.HELP}
 
 <b>Knowledge Vault</b> (Google Sheet)
@@ -367,6 +374,42 @@ Plain text: a link goes to the Vault; other text asks Idea, Task or Note.
 Alerts: 6:00 am brief, each routine block as it starts, 9:45 pm review.`;
 
 // ---------- Telegram ----------
+// ---------- quick money entry (Phase 3) ----------
+async function quickFinish(chatId: string, d: Q.Draft, accs: any[], editId?: number) {
+  const id = await Q.save(db, d);
+  const text = `✅ Saved: ${Q.describe(d, accs)}${d.date !== istDate() ? ` · ${prettyDate(d.date)}` : ""}\n` + await Q.balanceLine(db, [d.account, d.toAccount]);
+  const markup = { reply_markup: { inline_keyboard: [[{ text: "↩️ Undo", callback_data: `qu:${id}` }]] } };
+  if (editId) return tg("editMessageText", { chat_id: chatId, message_id: editId, text, parse_mode: "HTML", ...markup });
+  return send(chatId, text, markup);
+}
+async function quickStart(chatId: string, d: Q.Draft, accs: any[]) {
+  if (!d.ask) return quickFinish(chatId, d, accs);
+  const did = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  await Life.patch(db, `qdraft/${did}`, { ...d, at: new Date().toISOString() });
+  const q = d.type === "transfer" ? (d.ask === "account" ? "Paid <b>from</b> which account?" : "Paid <b>to</b> which account?") : d.type === "income" ? "Received in which account?" : "Paid from which account?";
+  return send(chatId, `${Q.describe(d, accs)}\n${q}`, kb(Q.askButtons(did, d, accs)));
+}
+async function quickPick(chatId: string, did: string, accId: string, msgId?: number): Promise<string> {
+  const { data: row } = await db.from("life_store").select("data").eq("path", `qdraft/${did}`).maybeSingle();
+  const edit = (t: string) => msgId ? tg("editMessageText", { chat_id: chatId, message_id: msgId, text: t, parse_mode: "HTML", reply_markup: { inline_keyboard: [] } }) : null;
+  if (!row) { await edit("This entry was already saved or cancelled."); return "Already done"; }
+  if (accId === "-") { await db.from("life_store").delete().eq("path", `qdraft/${did}`); await edit("✖ Cancelled. Nothing saved."); return "Cancelled"; }
+  const accs = await Q.accounts(db), d = row.data as Q.Draft;
+  if (!(d.options || []).includes(accId) || !accs.some((a: any) => a.id === accId)) return "Not one of the choices";
+  (d as any)[d.ask!] = accId;
+  if (d.type === "transfer" && d.ask === "account" && !d.toAccount) {
+    d.ask = "toAccount"; d.options = accs.filter((a: any) => a.kind !== "loan" && a.id !== accId).map((a: any) => a.id);
+    await db.from("life_store").update({ data: { ...d, at: new Date().toISOString() } }).eq("path", `qdraft/${did}`);
+    if (msgId) await tg("editMessageText", { chat_id: chatId, message_id: msgId, text: `${Q.describe(d, accs)}\nPaid <b>to</b> which account?`, parse_mode: "HTML", ...kb(Q.askButtons(did, d, accs)) });
+    return "Now pick where it went";
+  }
+  if (d.type === "transfer") d.cat = accs.find((a: any) => a.id === d.toAccount)?.kind === "card" ? "Card bill payment" : "Transfer";
+  delete d.ask; delete d.options; delete (d as any).at;
+  await db.from("life_store").delete().eq("path", `qdraft/${did}`);
+  await quickFinish(chatId, d, accs, msgId);
+  return "Saved ✅";
+}
+
 async function handleUpdate(update: any) {
   // Button tap
   if (update.callback_query) {
@@ -395,6 +438,15 @@ async function handleUpdate(update: any) {
       if (cq.message?.message_id && cq.message.text?.startsWith("⏰")) {
         await tg("editMessageReplyMarkup", { chat_id: owner, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [[{ text: "✓ " + msg.slice(0, 50), callback_data: "noop" }]] } });
       } else if (msg.startsWith("Paid")) await send(owner, "✅ " + Fin.esc(msg));
+    }
+    m = data.match(/^qa:([a-z0-9]{6,20}):([A-Za-z0-9_-]{1,40})$/); // quick entry: account chosen
+    if (m) msg = await quickPick(owner, m[1], m[2], cq.message?.message_id);
+    m = data.match(/^qu:([A-Za-z0-9_-]{4,40})$/); // quick entry: undo
+    if (m) {
+      const { data: row } = await db.from("life_store").select("data").eq("path", `fin/${m[1]}`).maybeSingle();
+      if (row && row.data?.by === "telegram") { await db.from("life_store").delete().eq("path", `fin/${m[1]}`); msg = "Removed ↩️"; }
+      else msg = row ? "Only entries made here can be undone here." : "Already removed.";
+      if (cq.message?.message_id) await tg("editMessageText", { chat_id: owner, message_id: cq.message.message_id, parse_mode: "HTML", text: (row ? "↩️ <s>" : "↩️ ") + esc(String(cq.message.text || "").split("\n")[0].slice(0, 200)) + (row ? "</s> removed" : ""), reply_markup: { inline_keyboard: [] } });
     }
     if (data === "fdue") { const F = await Fin.overview(db); await send(owner, Fin.dueText(F), kb(Fin.dueButtons(F))); msg = "Dues sent"; }
     m = data.match(/^libcat:(\d+):(\w+)$/);
@@ -470,6 +522,8 @@ async function handleUpdate(update: any) {
     } catch (e) { console.error("fin cmd", e); return send(chatId, "⚠️ Money command failed: " + esc(String((e as Error).message || e).slice(0, 200))); }
   }
   switch (cmd) {
+    case "balance": case "bal": return send(chatId, await Q.balanceText(db));
+    case "week": case "month": return send(chatId, await Q.periodText(db, cmd as "week" | "month", today, /^(last|prev)/i.test(arg) ? -1 : 0));
     case "start":
     case "help":
       return send(chatId, HELP);
@@ -606,6 +660,8 @@ async function handleUpdate(update: any) {
     case "": {
       const urls = Vault.extractUrls(text, entities);
       if (urls.length) return saveLinksReply(chatId, urls, text);
+      try { const accs = await Q.accounts(db), d = Q.parse(text, accs, today); if (d) return quickStart(chatId, d, accs); }
+      catch (e) { console.error("quick", e); return send(chatId, "⚠️ Could not read that money entry: " + esc(String((e as Error).message || e).slice(0, 150))); }
       if (/^idea\s*:/i.test(text)) return saveIdeaReply(chatId, text);
       const { data: c } = await db.from("captures").insert({ kind: "pending", note: text.slice(0, 1000) }).select("id").single();
       return send(chatId, `What is this?\n<i>${esc(text.slice(0, 200))}</i>`, kb([[
@@ -817,6 +873,9 @@ async function setup() {
       { command: "due", description: "EMIs and card bills with Paid buttons" },
       { command: "emi", description: "Log an EMI – /emi L07 or /emi icici" },
       { command: "debt", description: "All loans, cards and people" },
+      { command: "balance", description: "Account balances and card limits" },
+      { command: "week", description: "This week: income, spending, net" },
+      { command: "month", description: "This month: income, spending, net" },
       { command: "learn", description: "Log study – /learn python 30" },
       { command: "follow", description: "Office follow-up – /follow text @7nov" },
       { command: "date", description: "Birthday or bill – /date 10dec Title yearly" },

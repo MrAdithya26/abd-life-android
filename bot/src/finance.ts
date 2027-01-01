@@ -105,7 +105,7 @@ export function dueAlerts(F: any, today: string, sent: Record<string, boolean>) 
     let why = "";
     if (it.dueDate) {
       const n = daysBetween(today, it.dueDate);
-      if (n === 2) why = `due ${dmy(it.dueDate)} (in 2 days)`;
+      if (n === 3 || n === 1) why = `due ${dmy(it.dueDate)} (${n === 1 ? "tomorrow" : "in 3 days"})`;
       else if (n === 0) why = "<b>due today</b>";
       else if (n === -1 || n === -3) why = `❗ <b>overdue</b> since ${dmy(it.dueDate)}`;
     } else if (dom === 1 || dom === 25) why = "due any day this month";
@@ -262,4 +262,4 @@ export const HELP = `<b>Money</b> (loans, cards, people, shop)
 /debt – every loan, card and person
 /undo – remove the last money entry
 /loanset L10 status closed · /cardset CC1 outstanding 95000 · /finset income 21000
-Alerts: 2 days before each EMI, on the day, and if it is overdue.`;
+Alerts: 3 days and 1 day before each EMI and card bill, on the day, and if it is overdue.`;

@@ -196,6 +196,12 @@ export async function handleApp(req: Request, op: string, d: Deps): Promise<Resp
       if (error) return json({ error: error.message }, 400);
       return json(data);
     }
+    case "fin_range": { // older entries for the dashboard: {from, to} YYYY-MM-DD, at most ~13 months
+      const from = String(body.from || ""), to = String(body.to || today);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to || from < Life.addDays(today, -400)) return json({ error: "bad range" }, 400);
+      const { data } = await db.from("life_store").select("path,data").eq("coll", "fin").gte("data->>date", from).lte("data->>date", to).limit(5000);
+      return json({ fin: (data ?? []).map((r: any) => ({ id: r.path.split("/")[1], ...r.data })) });
+    }
     case "tips": {
       const S = await Life.loadLife(db, 14);
       const { count } = await db.from("items").select("id", { count: "exact", head: true }).eq("kind", "task").eq("status", "open").lt("due", today);
